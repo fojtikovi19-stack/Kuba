@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Ulice</title>
+<style>
+html,body{margin:0;height:100%;background:#bfe3f5;font-family:ui-rounded,-apple-system,sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+body{display:flex;flex-direction:column;box-sizing:border-box;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+nav{display:flex;gap:8px;padding:8px;justify-content:center}
+button{font:600 18px inherit;font-family:inherit;border:0;border-radius:12px;padding:10px 18px;background:#fff;color:#1d3557}
+button.on{background:#1d3557;color:#fff}
+#msg{text-align:center;font-size:30px;font-weight:700;color:#1d3557;min-height:38px}
+svg{flex:1;width:100%;min-height:0;touch-action:manipulation}
+.it{cursor:pointer;transition:transform .8s ease-in-out;transform-box:fill-box;transform-origin:center bottom}
+.pop{transform:scale(1.15)}
+.car.go{transform:translateX(1100px);transition-duration:2s}
+.man.go{transform:translateY(-60px) scale(1.15);transition-duration:.4s}
+.rec{filter:drop-shadow(0 0 12px #ff2d2d)}
+</style>
+</head>
+<body>
+<nav>
+<button id="listen" class="on">Poslouchej</button>
+<button id="speak">Mluv</button>
+<button id="record">Nahrát hlas</button>
+</nav>
+<div id="msg"></div>
+<svg id="scene" viewBox="0 0 1000 600">
+<rect y="330" width="1000" height="80" fill="#cfcabd"/>
+<rect y="410" width="1000" height="190" fill="#555b66"/>
+<path d="M0 505H1000" stroke="#fff" stroke-width="8" stroke-dasharray="50 40"/>
+<g fill="#e9c46a"><rect x="30" y="110" width="180" height="220"/><rect x="790" y="140" width="180" height="190"/></g>
+<g fill="#fff"><path d="M60 140h45v50H60zm75 0h45v50h-45zM820 170h45v45h-45zm75 0h45v45h-45z"/></g>
+</svg>
+<script>
+const NS="http://www.w3.org/2000/svg",$=id=>document.getElementById(id),svg=$("scene");
+function add(id,cls,html){const g=document.createElementNS(NS,"g");g.id=id;g.setAttribute("class","it "+cls);g.innerHTML=html;svg.appendChild(g)}
+const person=(x,h,c,woman)=>{const top=385-h,head=h*.15,b=top+head*2;
+return `<rect x="${x-50}" y="${top-10}" width="100" height="${h+20}" fill="transparent"/>
+<path d="M${x-14} ${385-h*.3}V385M${x+14} ${385-h*.3}V385" stroke="#333" stroke-width="14"/>
+${woman?`<circle cx="${x}" cy="${top+head}" r="${head+9}" fill="#6b3e26"/><path d="M${x} ${b-5}L${x+42} ${385-h*.22}H${x-42}Z" fill="${c}"/>`:`<rect x="${x-28}" y="${b}" width="56" height="${385-h*.3-b}" rx="12" fill="${c}"/>`}
+<circle cx="${x}" cy="${top+head}" r="${head}" fill="#f2c29b"/>
+<path d="M${x-9} ${top+head}h.1M${x+9} ${top+head}h.1" stroke="#222" stroke-width="6" stroke-linecap="round"/>`};
+const car=(x,c)=>`<path d="M${x} 540v-50h50l35-50h110l45 50h40v50z" fill="${c}"/><path d="M${x+68} 488l25-35h40v35zm80-35h42l30 35h-72z" fill="#dff3ff"/><g fill="#222" stroke="#ddd" stroke-width="10"><circle cx="${x+60}" cy="540" r="28"/><circle cx="${x+220}" cy="540" r="28"/></g>`;
+add("vysokyPan","man",person(285,250,"#2a9d8f"));
+add("malyPan","man",person(400,130,"#2a9d8f"));
+add("vysokaPani","man",person(600,250,"#8e5bb5",1));
+add("malaPani","man",person(715,130,"#8e5bb5",1));
+add("cerveneAuto","car",car(150,"#e63946"));
+add("modreAuto","car",car(570,"#1d6fd8"));
+const words={cerveneAuto:"červené auto",modreAuto:"modré auto",vysokyPan:"vysoký pán",malyPan:"malý pán",vysokaPani:"vysoká paní",malaPani:"malá paní"};
+const pairs=[["cerveneAuto","modreAuto"],["vysokyPan","malyPan"],["vysokaPani","malaPani"]];
+let mode="listen",pair=0,busy=false,timer,recorder,ctx;
+const clips={};
+const db=new Promise(res=>{try{const r=indexedDB.open("ulice",1);r.onupgradeneeded=()=>r.result.createObjectStore("a");r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch(e){res(null)}});
+db.then(d=>{if(d)for(const k in words){const q=d.transaction("a").objectStore("a").get(k);q.onsuccess=()=>q.result&&(clips[k]=q.result)}});
+function audio(){ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();ctx.resume();return ctx}
+function tts(text){return new Promise(res=>{const u=new SpeechSynthesisUtterance(text);u.lang="cs-CZ";u.rate=.8;u.onend=u.onerror=res;speechSynthesis.speak(u);setTimeout(res,4000)})}
+async function say(k){
+ if(!clips[k])return tts(words[k]);
+ try{const buf=await audio().decodeAudioData(clips[k].slice(0));
+  await new Promise(res=>{const s=ctx.createBufferSource();s.buffer=buf;s.connect(ctx.destination);s.onended=res;s.start()})}
+ catch(e){await tts(words[k])}
+}
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+function chime(){const a=audio();[523,659,784,1047].forEach((f,i)=>{const o=a.createOscillator(),g=a.createGain(),t=a.currentTime+i*.13;o.frequency.value=f;g.gain.setValueAtTime(.2,t);g.gain.exponentialRampToValueAtTime(.001,t+.4);o.connect(g).connect(a.destination);o.start(t);o.stop(t+.4)})}
+async function ask(){
+ const m=mode,[a,b]=pairs[pair];busy=true;
+ $("msg").textContent=words[a]+", nebo "+words[b]+"?";
+ for(const k of [a,b]){if(mode!==m)break;$(k).classList.add("pop");await say(k);await wait(500);$(k).classList.remove("pop")}
+ busy=false;
+}
+async function reward(k){
+ busy=true;chime();$(k).classList.add("go");$("msg").textContent="Ano, "+words[k]+"!";
+ await wait(600);await say(k);await wait(2200);
+ $(k).classList.remove("go");await wait(2100);
+ busy=false;pair=(pair+1)%pairs.length;if(mode==="speak")ask();
+}
+async function record(k){
+ if(recorder){recorder.stop();return}
+ try{const stream=await navigator.mediaDevices.getUserMedia({audio:true}),parts=[];
+  recorder=new MediaRecorder(stream);recorder.ondataavailable=e=>parts.push(e.data);
+  recorder.onstop=async()=>{stream.getTracks().forEach(t=>t.stop());recorder=null;$(k).classList.remove("rec");
+   clips[k]=await new Blob(parts).arrayBuffer();const d=await db;
+   if(d)d.transaction("a","readwrite").objectStore("a").put(clips[k],k);
+   $("msg").textContent="Uloženo: "+words[k];say(k)};
+  recorder.start();$(k).classList.add("rec");$("msg").textContent="Řekněte „"+words[k]+"“ a klepněte znovu";
+ }catch(e){$("msg").textContent="Mikrofon není povolený"}
+}
+for(const k in words){
+ const el=$(k);
+ el.addEventListener("pointerdown",()=>{
+  audio();
+  if(mode==="record")return record(recorder?recorder.k:k);
+  if(busy)return;
+  if(mode==="speak"){if(pairs[pair].includes(k))timer=setTimeout(()=>reward(k),800);return}
+  busy=true;$("msg").textContent=words[k];el.classList.add("pop");
+  say(k).then(()=>wait(400)).then(()=>{el.classList.remove("pop");busy=false});
+ });
+ ["pointerup","pointercancel","pointerleave"].forEach(n=>el.addEventListener(n,()=>clearTimeout(timer)));
+}
+document.addEventListener("contextmenu",e=>e.preventDefault());
+["listen","speak","record"].forEach(m=>$(m).onclick=()=>{
+ if(recorder||busy)return;audio();mode=m;
+ document.querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.id===m));
+ $("msg").textContent=m==="record"?"Klepněte na obrázek":"";
+ if(m==="speak")ask();
+});
+</script>
+</body>
+</html>
